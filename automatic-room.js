@@ -7,7 +7,7 @@
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ConstructionAutomaticRoom=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(dim){
  'use strict';
- const version=5,normal=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+ const version=6,normal=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
  const finite=Number.isFinite,near=(a,b,t=3)=>Math.abs(a-b)<=t;
  const unresolved=(code,message)=>({version,status:'unresolved',walls:[],issues:[{code,message}]});
  function validLine(c){return ['h','v'].includes(c?.axis)&&c.points_px?.length===2&&c.points_px.every(p=>Array.isArray(p)&&p.length===2&&p.every(finite))&&near(c.points_px[0][c.axis==='h'?1:0],c.points_px[1][c.axis==='h'?1:0],.01)&&finite(c.apparent_width_px)&&c.apparent_width_px>=3&&c.apparent_width_px<=100}
@@ -39,7 +39,7 @@
    let accepted=false;
    if(axis==='h')accepted=near(low,x0)&&near(high,x1)&&near(a[1],b[1])&&Math.min(Math.abs(a[1]-y0),Math.abs(a[1]-y1))<.35*(y1-y0);
    if(axis==='v')accepted=near(low,y0)&&near(high,y1)&&near(a[0],b[0])&&Math.min(Math.abs(a[0]-x0),Math.abs(a[0]-x1))<.35*(x1-x0);
-   if(accepted)scales.push({axis,metres_per_pixel:m.metres/(high-low),finding_id:f.id,points_px:e.points_px,metres:m.metres});
+   if(accepted)scales.push({axis,metres_per_pixel:m.metres/(high-low),finding_id:f.id,text:f.text,origin:f.source_kind||"drawing",points_px:e.points_px,metres:m.metres});
   }
   if(!['h','v'].every(axis=>scales.some(s=>s.axis===axis)))return null;
   const mean=scales.reduce((n,s)=>n+s.metres_per_pixel,0)/scales.length;

@@ -46,12 +46,21 @@ async function main(){
   assert.deepEqual(dialogs,[],'No tracing, calibration or replacement questions are required');
   assert.equal(await page.locator('#model3d #planDrawing rect').count(),4);
   assert.equal(await page.locator('#planDrawing').isVisible(),true);
+  assert.equal(result.report.elements.records.length,4);
+  await page.click('#locateElement');
+  assert.equal(await page.locator('#planDrawing #elementHighlight').count(),1);
+  await page.click('#elementReview summary');
+  await page.selectOption('#elementDecision','question');
+  await page.fill('#elementNote','Check wall return');
+  await page.click('#saveElementReview');
   const untouched=await page.evaluate(()=>({calibration:JSON.parse(localStorage.getItem(window.constructionAI3DScaleEvidenceStore.scope())||'{}').calibration,findings:localStorage.getItem('construction-ai-sheet-findings-v1'),traces:Object.keys(localStorage).filter(k=>k.startsWith('construction-ai-traced-walls-v1:'))}));
   assert.equal(untouched.calibration,null);assert.equal(untouched.findings,null);assert.deepEqual(untouched.traces,[]);
   // A valid saved result reopens without rerunning recognition; hashes are rechecked.
   await page.reload();await page.waitForFunction(()=>window.ConstructionAutomaticPipeline);
   await page.evaluate(()=>{window.ConstructionAutomaticPipeline.run=async()=>{throw Error('Unchanged result should reopen from saved evidence')};window.constructionAIPreviewStartup('return');window.constructionAIShowTab('model3d')});
   await page.waitForFunction(()=>document.getElementById('automaticRoomStatus').textContent.includes('generated automatically'));
+  assert.equal(await page.inputValue('#elementDecision'),'question');
+  assert.equal(await page.inputValue('#elementNote'),'Check wall return');
   assert.equal((await saved(page)).fingerprint,result.fingerprint);
   await page.reload();await page.waitForFunction(()=>window.ConstructionAutomaticPipeline);
   await page.evaluate(()=>{window.constructionAIPreviewStartup('return');window.constructionAIShowTab('model3d')});

@@ -147,11 +147,7 @@ sketch.innerHTML='<h3>3D wall study</h3><p></p><canvas width="1100" height="680"
 panel.querySelector('h2').after(sketch);
 const log=document.createElement('details');sketch.append(log);
 function reportFaces(room){
- log.replaceChildren();const summary=document.createElement('summary');summary.textContent='Wall lengths and reading rules · '+room.policy;log.append(summary);
- for(const r of room.runs){
-  const line=document.createElement('p');
-  line.textContent=[r.id,r.kind,r.layer,r.feet!=null?r.feet.toFixed(2)+' ft':'—',r.status,...r.refs.map(f=>f.text)].join(' · ');log.append(line);
- }
+ log.replaceChildren();const summary=document.createElement('summary');summary.textContent='Wall reading rules · '+room.policy;log.append(summary);
  for(const rule of window.WallReading.policy.rules){const line=document.createElement('p');line.textContent=rule;log.append(line)}
 }
 const canvas=sketch.querySelector('canvas'),[yaw,cut]=sketch.querySelectorAll('input');
@@ -164,9 +160,85 @@ let drag;
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,+yaw.value]};
 canvas.onpointermove=e=>{if(drag){yaw.value=(drag[1]+(e.clientX-drag[0])*.6+3600)%360;repaint()}};
 canvas.onlostpointercapture=()=>{drag=null};
-function clear(){sketch.hidden=true;checks.replaceChildren();result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
+const register=document.createElement('section');
+register.hidden=true;
+register.innerHTML=`<h3>Walls and openings</h3>
+<p id="elementCount"></p>
+<div id="elementCard">
+<label>Drawing element <select id="elementPicker"></select></label>
+<button type="button" id="locateElement">Show on plan</button>
+<p id="elementEvidence" style="white-space:pre-line"></p>
+<details id="elementReview"><summary>Optional review</summary>
+<p>Reviews stay in this browser. The drawing and 3D preview show the original proposal.</p>
+<label>Decision <select id="elementDecision"><option value="pending">Unreviewed</option><option value="keep">Keep proposal</option><option value="question">Needs checking</option><option value="reject">Reject proposal</option></select></label>
+<label>Note <textarea id="elementNote" maxlength="500"></textarea></label>
+<button type="button" id="saveElementReview">Save review</button>
+<button type="button" id="resetElementReview">Clear review</button>
+<p id="elementMessage" role="status"></p></details></div>
+<details id="pastElements" hidden><summary>Earlier reviews · not applied</summary><ul></ul></details>`;
+panel.append(register);
+function showElements(book){
+ if(!book)return;
+ const api=window.BuildingElements,{records,source}=book,picker=$('elementPicker'),fmt=api.format;
+ const past=$('pastElements'),list=past.querySelector('ul');
+ list.replaceChildren();past.hidden=true;
+ try{
+  for(const old of api.previous(localStorage,book)){
+   const row=document.createElement('li');
+   row.textContent=[old.original.filename,old.original.name,old.original.kind,old.decision,old.note].filter(Boolean).join(' · ');
+   list.append(row);past.hidden=false;
+  }
+ }catch{past.hidden=true}
+ register.hidden=!records.length&&past.hidden;
+ $('elementCard').hidden=!records.length;
+ const problems=records.filter(r=>['conflict','ambiguous dimension'].includes(r.status)).length;
+ $('elementCount').textContent=records.length+' proposed elements · '+records.filter(r=>r.kind?.includes('opening')).length+' openings · '+problems+' measurement conflicts or ambiguities. Unverified.';
+ picker.replaceChildren();
+ if(!records.length)return;
+ const selected=()=>records[picker.selectedIndex];
+ function label(r,i){
+  const option=picker.options[i];
+  let review;
+  try{review=api.read(localStorage,book,r)}catch{}
+  option.textContent=[r.name,r.kind,fmt(r.feet),r.status,review?.decision!=='pending'&&review?.decision].filter(Boolean).join(' · ');
+  return review;
+ }
+ records.forEach((r,i)=>{picker.add(new Option('',String(i)));label(r,i)});
+ picker.selectedIndex=0;
+ function display(){
+  $('elementHighlight')?.remove();
+  const r=selected(),review=label(r,picker.selectedIndex);
+  $('elementEvidence').textContent=[
+   source.filename+' · page '+source.page+' · '+r.basis,
+   'Scale estimate: '+fmt(r.estimate)+' · '+r.status,
+   ...(r.scaleEvidence||[]).map(d=>'Inside dimension used for scale: '+d.text+' ('+d.origin+')'),
+   ...r.dimensions.map(d=>'Dimension: '+d.text+' ('+d.origin+')'),
+   r.height&&'Assumed height: '+fmt(r.height)+' · thickness: '+fmt(r.thickness),
+   r.elevation?'Elevation: '+r.elevation.reason:'No wall-specific elevation match.'
+  ].filter(Boolean).join('\n');
+  $('elementDecision').value=review?.decision||'pending';
+  $('elementNote').value=review?.note||'';
+  $('elementMessage').textContent=review?'':'Unable to read this review.';
+ }
+ picker.onchange=display;display();
+ $('locateElement').onclick=()=>{
+  $('elementHighlight')?.remove();layer('both');
+  const [[x1,y1],[x2,y2]]=selected().points,line=document.createElementNS('http://www.w3.org/2000/svg','line');
+  for(const [k,v] of Object.entries({id:'elementHighlight',x1,y1,x2,y2,stroke:'#d41467','stroke-width':6,'stroke-linecap':'round','vector-effect':'non-scaling-stroke'}))line.setAttribute(k,v);
+  $('planDrawing').append(line);line.scrollIntoView({block:'center',inline:'center'});
+ };
+ function save(reset){
+  try{
+   api.write(localStorage,book,selected(),reset?'pending':$('elementDecision').value,reset?'':$('elementNote').value);
+   display();$('elementMessage').textContent=reset?'Review cleared.':'Review saved on this device.';
+  }catch{$('elementMessage').textContent='Review could not be saved.'}
+ }
+ $('saveElementReview').onclick=()=>save(false);
+ $('resetElementReview').onclick=()=>save(true);
+}
+function clear(){register.hidden=true;$('elementHighlight')?.remove();sketch.hidden=true;checks.replaceChildren();result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
 function render(report){
- clear();result=report;showChecks(report);
+ clear();result=report;showChecks(report);showElements(report.elements);
  for(const issue of report.issues||[]){const li=document.createElement('li');li.textContent=issue.message;$('automaticRoomIssues').append(li)}
  if(report.status!=='preliminary'&&report.plan?.cadRoom){
   const room=report.plan.cadRoom;
@@ -203,7 +275,7 @@ async function start(force=false){
   if(!force&&input.fingerprint===last){if(result)render(result);return}
   if(!force){
    let saved;try{saved=JSON.parse(localStorage.getItem(key(input.room))||'null')}catch{}
-   if(saved?.fingerprint===input.fingerprint&&saved.report?.version===window.ConstructionAutomaticRoom.version&&saved.report?.status==='preliminary'&&saved.report.walls?.length===4&&saved.report.plan){
+   if(saved?.fingerprint===input.fingerprint&&saved.report?.version===window.ConstructionAutomaticRoom.version&&saved.report?.elements?.version===1&&saved.report.elements.records?.length>0&&saved.report.plan){
     const prepared=await window.ConstructionDrawingImageSource.prepare(floor.file);
     if(ticket!==cycle)return;
     showPlan(saved.report.plan,prepared.blob,saved.report);last=input.fingerprint;render(saved.report);return}
@@ -221,7 +293,7 @@ async function start(force=false){
     }));
     const now=await job.wait(()=>pipeline.capture());
     if(ticket!==cycle||now.fingerprint!==input.fingerprint)throw Error('Drawing sources changed during analysis; the outdated result was discarded.');
-    job.assert();if(ticket!==cycle)return;showPlan(report.plan,null,report);render(report);last=input.fingerprint;
+    job.assert();if(ticket!==cycle)return;report.elements=window.BuildingElements.assemble(report);showPlan(report.plan,null,report);render(report);last=input.fingerprint;
     try{localStorage.setItem(key(input.room),JSON.stringify({fingerprint:input.fingerprint,report}))}catch{status.textContent+=' This result could not be saved locally.'}
     job.finish('complete');
    }catch(error){

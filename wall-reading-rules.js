@@ -45,10 +45,10 @@ function measure(room,findings=[]){
    const ends=[a[w.axis],b[w.axis]].sort((x,y)=>x-y);
    if(Math.abs(ends[0]-Math.min(w.a[w.axis],w.b[w.axis]))>eps||Math.abs(ends[1]-Math.max(w.a[w.axis],w.b[w.axis]))>eps)continue;
    const m=root.ConstructionDimensionEvidence?.parseMeasurement(f.text);
-   if(m)refs.push({id:f.id,text:f.text,feet:m.metres/.3048});
+   if(m)refs.push({id:f.id,text:f.text,feet:m.metres/.3048,points:e.points_px,box:f.bbox,origin:f.source_kind||'drawing'});
   }
   const conflict=refs.some(r=>Math.abs(r.feet-refs[0].feet)>.01||(ft&&Math.abs(r.feet-ft)>ft*.02));
-  return {...w,id:'F'+(i+1),kind:room.inferred?(w.door?'possible opening':'possible wall'):w.door?'opening':policy.layers[w.layer],feet:conflict?null:ft,refs,
+  return {...w,id:'F'+(i+1),kind:room.inferred?(w.door?'possible opening':'possible wall'):w.door?'opening':policy.layers[w.layer],estimate:ft,feet:conflict?null:ft,refs,
    status:conflict?'conflict':!ft?'unscaled':refs.length?'dimension agrees · unverified':'scale estimate'};
  });
 }

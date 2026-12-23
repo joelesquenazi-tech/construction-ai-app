@@ -77,7 +77,7 @@ async function page(item,input,job,progress,preview){
    finally{if(ocr)await ocr.terminate()}
   }
   const rows=data.lines?.length?data.lines:data.words||[];
-  findings=rows.slice(0,2500).map((r,i)=>({id:item.key+'-auto-'+i,text:String(r.text||'').trim(),bbox:dim.ocrBox(r.bbox)})).filter(f=>f.text&&f.bbox);
+  findings=rows.slice(0,2500).map((r,i)=>({id:item.key+'-auto-'+i,text:String(r.text||'').trim(),source_kind:'raster_ocr',bbox:dim.ocrBox(r.bbox)})).filter(f=>f.text&&f.bbox);
  }
  if(item.kind!=='floor')return {source,findings};
  progress('Associating dimensions and checking room boundaries…');
