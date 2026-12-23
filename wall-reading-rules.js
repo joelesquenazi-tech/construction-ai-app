@@ -1,17 +1,18 @@
 // Executable PDF interpretation policy. These are drawing conventions, not code requirements.
 (function(root){
 const policy=Object.freeze({
- version:'1.0.0',
+ version:'1.1.0',
  layers:Object.freeze({'A-WALL-NEW':'wall face','A-WALL-COLS':'column face','A-DOOR-JAMB':'jamb','A-DOOR-LEAF':'opening'}),
  jambTolerance:0.1,
  minArea:20,
  rules:Object.freeze([
- 'W01 · Only listed visible CAD layers contribute. Furniture, floor patterns, hatches and swing arcs cannot establish a wall.',
+ 'W01 · On layered plans, use listed visible CAD layers. Furniture, floor patterns, hatches and swing arcs cannot establish a wall.',
  'W02 · Require one labeled room inside a closed chain of horizontal and vertical faces. Never use the page border as a fallback.',
  'W03 · A door leaf closes the outline but stays open in 3D. Only bridge a jamb clearance up to one tenth of the room label height.',
  'W04 · Measure each face between turns. Keep offsets and returns separate. Never count an opening as wall length.',
  'W05 · Require a single recognized printed scale for approximate lengths. Suppress lengths for conflicting or unrecognized scale notes.',
- 'W06 · Printed scale alone cannot verify a wall. Compare matching dimension endpoints separately; conflicts block a measured result.'
+ 'W06 · Printed scale alone cannot verify a wall. Compare matching dimension endpoints separately; conflicts block a measured result.',
+ 'W07 · With no layers, compare connected strokes of similar printed weight. Reject competing enclosures. Thin rectangles may be openings; identity remains uncertain.'
  ])
 });
 function readScale(findings,paperScale){
@@ -47,7 +48,7 @@ function measure(room,findings=[]){
    if(m)refs.push({id:f.id,text:f.text,feet:m.metres/.3048});
   }
   const conflict=refs.some(r=>Math.abs(r.feet-refs[0].feet)>.01||(ft&&Math.abs(r.feet-ft)>ft*.02));
-  return {...w,id:'F'+(i+1),kind:w.door?'opening':policy.layers[w.layer],feet:conflict?null:ft,refs,
+  return {...w,id:'F'+(i+1),kind:room.inferred?(w.door?'possible opening':'possible wall'):w.door?'opening':policy.layers[w.layer],feet:conflict?null:ft,refs,
    status:conflict?'conflict':!ft?'unscaled':refs.length?'dimension agrees · unverified':'scale estimate'};
  });
 }

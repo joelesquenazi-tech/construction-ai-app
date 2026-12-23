@@ -133,11 +133,13 @@
         if(walls&&window.CadRoom){
           try{
             const config=await doc.getOptionalContentConfig();
-            if(config.getOrder()?.length){
+            if(config.getOrder()?.length||window.VectorRoom){
               const op=await page.getOperatorList();check();
               const names=Object.fromEntries(Object.entries(pdfjs.OPS).map(([k,v])=>[v,k]));
               function* instructions(){for(let i=0;i<op.fnArray.length;i++)yield [names[op.fnArray[i]],op.argsArray[i]]}
-              vectors={paperScale:viewport.scale*page.userUnit,cad:window.CadRoom.extract(instructions(),viewport.transform,id=>{
+              if(!config.getOrder()?.length){
+                vectors={paperScale:viewport.scale*page.userUnit,strokes:window.VectorRoom.collect(instructions(),viewport.transform)};
+              }else vectors={paperScale:viewport.scale*page.userUnit,cad:window.CadRoom.extract(instructions(),viewport.transform,id=>{
                 const group=id&&config.getGroup(id);return group?.visible?group.name:null;
               })};
             }

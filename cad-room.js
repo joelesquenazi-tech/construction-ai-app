@@ -46,9 +46,9 @@ function locate(lines,seed,size){
   const nearby=lines.filter(l=>[0,1].every(i=>Math.min(...l.points_px.map(p=>p[i]))<=seed[i]+radius&&Math.max(...l.points_px.map(p=>p[i]))>=seed[i]-radius));
   if(nearby.length>400)break;
   // Join small jamb clearances only to a documented perpendicular door leaf.
-  const leaves=nearby.filter(l=>l.layer==='A-DOOR-LEAF');
+  const leaves=nearby.filter(l=>['A-DOOR-LEAF','possible opening'].includes(l.layer));
   for(let i=0;i<nearby.length;i++){
-   const l=nearby[i];if(!l.layer.startsWith('A-WALL'))continue;
+   const l=nearby[i];if(!l.layer.startsWith('A-WALL')&&l.layer!=='unclassified stroke')continue;
    const j=l.axis==='h'?0:1;
    const points_px=l.points_px.map((p,k)=>{
     const q=l.points_px[1-k],dir=Math.sign(p[j]-q[j]);
@@ -67,7 +67,7 @@ function locate(lines,seed,size){
   const walls=loop.map((a,i)=>{
    const b=loop[(i+1)%loop.length],j=a[0]===b[0]?1:0;
    const support=nearby.filter(l=>l.points_px.every(p=>p[1-j]===a[1-j])&&Math.min(...l.points_px.map(p=>p[j]))<=Math.min(a[j],b[j])&&Math.max(...l.points_px.map(p=>p[j]))>=Math.max(a[j],b[j]));
-   return {a,b,door:support.some(l=>l.layer==='A-DOOR-LEAF'),layer:support[0]?.layer};
+   return {a,b,door:support.some(l=>['A-DOOR-LEAF','possible opening'].includes(l.layer)),layer:support[0]?.layer};
   });
   if(walls.some(w=>!w.layer))continue;
   return {loop,walls};
@@ -87,9 +87,13 @@ function findRoom(lines,findings,name){
  return {...room,label:matches[0].text};
 }
 function fromPdf(raw,findings,name){
- if(!raw.cad)return;
- const room=findRoom(raw.cad,findings,name);
+ const room=raw.strokes?root.VectorRoom.propose(raw.strokes,findings,name):
+  raw.cad&&findRoom(raw.cad,findings,name);
  if(!room)return;
+ if(room.inferred&&raw.width&&raw.height){
+  const {x,y,w,d}=dimensions(room);
+  if(w>=.9*raw.width||d>=.9*raw.height||x<=0||y<=0||x+w>=raw.width||y+d>=raw.height)return;
+ }
  Object.assign(room,rules.readScale(findings,raw.paperScale));
  room.policy=rules.policy.version;
  room.runs=rules.measure(room,findings);
@@ -124,6 +128,6 @@ function draw(ctx,room,yaw,tilt,cut=true){
   path([view(a,z),view(b,z)],null,'#d4f6fc',3);
  }
 }
-const api={extract,locate,contains,fromPdf,findRoom,dimensions,draw};
+const api={mul,extract,locate,contains,fromPdf,findRoom,dimensions,draw};
 if(typeof module==='object')module.exports=api;else root.CadRoom=api;
 })(globalThis);
