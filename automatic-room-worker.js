@@ -17,6 +17,13 @@ self.onmessage=async({data})=>{
     const i=(y*size.width+x)*4;return .299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2]<150?1:0;
    }));
   }
+  if(data.planOnly){
+   const report=self.ConstructionWallCandidates.detectWallCandidates(rows,{maxSeparation:65,maxCandidates:100});
+   const sx=source.width_px/rows[0].length,sy=source.height_px/rows.length;
+   self.postMessage({source,limited:report.stats.rawRuns>15000||report.stats.possiblePairs>100,
+    candidates:report.candidates.map(c=>({...c,points_px:c.points_px.map(([x,y])=>[x*sx,y*sy]),apparent_width_px:c.apparent_width_px*(c.axis==='h'?sy:sx)}))});
+   return;
+  }
   const viewAnalysis=self.ConstructionDrawingViews.analyze(rows,findings,source);
   viewAnalysis.architectural_evidence=self.ConstructionArchitecturalEvidence.analyze(viewAnalysis.regions,findings,source);
   viewAnalysis.leader_evidence=self.ConstructionArchitecturalEvidence.leaders(rows,viewAnalysis.regions,findings,source);

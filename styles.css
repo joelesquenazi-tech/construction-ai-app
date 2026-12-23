@@ -545,3 +545,7 @@ html.workspace-pending body>header,html.workspace-pending body>.app-shell{displa
 #planControls input{width:112px}
 #planKey,#planSummary{font-size:14px;line-height:1.5;color:#475e76}
 #planKey{margin-bottom:0}
+
+#sheetPlanBar{padding:8px 0;font-size:13px;color:#435972}
+#sheetPlanBar select{min-height:44px;border:1px solid #bbcee3;border-radius:9px;background:white;color:#1d527e;padding:6px}
+#sheetPlanBar[hidden]{display:none!important}

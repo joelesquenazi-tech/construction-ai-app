@@ -79,6 +79,14 @@ async function main(){
   await page.click('#modelContinue');
   await page.waitForFunction(()=>document.getElementById('automaticRoomIssues').textContent.includes('height notes disagree'),null,{timeout:120000});
   assert.equal((await saved(page)).report.status,'unresolved');assert.equal(await page.locator('#automaticRoomScene polygon').count(),0);
+  await page.evaluate(()=>window.constructionAISelectSourceDrawing('floor'));
+  await page.waitForFunction(()=>document.querySelector('#sheetPlanOverlay polygon'));
+  assert.equal(await page.locator('#sheetPlanOverlay').isVisible(),true);
+  await page.selectOption('#sheetPlanMode','source');
+  assert.equal(await page.locator('#sheetPlanOverlay').isVisible(),false);
+  await page.selectOption('#sheetPlanMode','plan');
+  assert.equal(await page.locator('#sheet').evaluate(el=>el.style.opacity),'0');
+  await page.evaluate(()=>window.constructionAIShowTab('model3d'));
   assert.deepEqual(dialogs,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   console.log('PASS: offline real PDFs automatically produce an unverified source-backed shell without manual input; saved reopening, worker cancellation and conflicting elevation invalidation; no external requests.');
  }finally{clearTimeout(timer);await browser.close()}

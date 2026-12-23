@@ -94,5 +94,11 @@ async function run(input,job,progress,preview){
  job.assert();progress('Checking dimensions and building supported geometry…');
  return {...window.ConstructionAutomaticRoom.build({floor,elevations:pages,roomName:input.label,hasCorrections:input.hasCorrections}),plan};
 }
-window.ConstructionAutomaticPipeline={capture,run};
+async function planOnly(blob,source,signal){
+ const data={source,planOnly:true};
+ const r=await worker({...data,blob},signal);
+ if(!r.unsupported)return r;
+ return worker({...data,rows:await fallbackRows(blob,source,signal)},signal);
+}
+window.ConstructionAutomaticPipeline={capture,run,planOnly};
 })();

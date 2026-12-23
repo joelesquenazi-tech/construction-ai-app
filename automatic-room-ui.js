@@ -36,12 +36,8 @@ function layer(value){
 }
 for(const b of compare.querySelectorAll('[data-layer]'))b.onclick=()=>layer(b.dataset.layer);
 $('planZoom').oninput=()=>{$('planStage').style.width=100*Number($('planZoom').value)+'%'};
-function showPlan(plan,blob,report){
- const svg=$('planDrawing'),source=plan.source;
- if(blob){
-  discardPlan();imageURL=URL.createObjectURL(blob);$('planImage').src=imageURL;
-  $('planZoom').value='1';$('planZoom').oninput();layer('both');
- }
+function drawPlan(svg,plan,report){
+ const source=plan.source;
  svg.replaceChildren();svg.setAttribute('viewBox',[0,0,source.width_px,source.height_px].join(' '));
  const draw=(tag,attrs)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -58,12 +54,68 @@ function showPlan(plan,blob,report){
   const [x,y,,right,bottom]=wall.bounds_m.map(n=>n/report.scale.metres_per_pixel);
   draw('rect',{x,y,width:right-x,height:bottom-y,fill:'#205bed','fill-opacity':.6,stroke:'#163bac','stroke-width':stroke});
  }
+ return {segments,loops,shell};
+}
+function showPlan(plan,blob,report){
+ const svg=$('planDrawing'),source=plan.source;
+ if(blob){
+  discardPlan();imageURL=URL.createObjectURL(blob);$('planImage').src=imageURL;
+  $('planZoom').value='1';$('planZoom').oninput();layer('both');
+ }
+ const {segments,loops,shell}=drawPlan(svg,plan,report);
  $('planSummary').textContent=source.filename+' · '+(plan.limited?'Partial result · ':'')+(segments.length?
   loops.length+' closed area(s) · '+plan.candidates.length+' possible wall runs. Unverified.':'No paired wall lines detected. No outline inferred.');
  $('planKey').textContent='Teal: closed boundaries. Dashed orange: open linework.'+(shell?' Blue: walls used in the 3D preview.':'')+' Review is optional.';
  compare.hidden=false;
 }
 
+// The drawing library can contain different pages than the 3D workspace.
+const sheet=$('sheet'),bar=document.createElement('div');
+bar.id='sheetPlanBar';bar.hidden=true;
+bar.innerHTML='<label>Floor plan <select id="sheetPlanMode"><option value="both">Overlay</option><option value="source">Original</option><option value="plan">Proposal</option></select></label> <span id="sheetPlanStatus" role="status"></span>';
+$('viewport').before(bar);
+const drawing=document.createElementNS('http://www.w3.org/2000/svg','svg');
+drawing.id='sheetPlanOverlay';drawing.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none';
+drawing.setAttribute('preserveAspectRatio','none');sheet.after(drawing);
+let controller,delay;
+function resetSheet(){
+ clearTimeout(delay);controller?.abort();bar.hidden=true;
+ drawing.replaceChildren();drawing.style.display='none';sheet.style.opacity='';
+}
+$('sheetPlanMode').onchange=()=>{
+ const mode=$('sheetPlanMode').value;
+ drawing.style.display=mode==='source'?'none':'block';
+ sheet.style.opacity=mode==='plan'?'0':mode==='both'?'.65':'';
+ drawing.style.background=mode==='plan'?'white':'transparent';
+};
+function scheduleSheet(){
+ resetSheet();
+ if(sheet.hidden||!sheet.src.startsWith('blob:')||$('selectedDrawingType')?.value!=='floor-plan')return;
+ const src=sheet.src;
+ controller=new AbortController();const {signal}=controller;
+ bar.hidden=false;$('sheetPlanMode').disabled=true;$('sheetPlanStatus').textContent='Finding boundaries…';
+ delay=setTimeout(async()=>{
+  try{
+   const blob=await (await fetch(src,{signal})).blob();
+   if(signal.aborted||sheet.src!==src)return;
+   await sheet.decode();
+   if(signal.aborted||sheet.src!==src)return;
+   const plan=await pipeline.planOnly(blob,{width_px:sheet.naturalWidth,height_px:sheet.naturalHeight},signal);
+   if(signal.aborted||sheet.src!==src)return;
+   const {loops,segments}=drawPlan(drawing,plan);
+   $('sheetPlanStatus').textContent=(plan.limited?'Partial · ':'')+(segments.length?
+    loops.length+' closed area(s) in teal · open lines dashed · unverified':'No paired wall lines found.');
+   if(segments.length){
+    $('sheetPlanMode').disabled=false;$('sheetPlanMode').value='both';$('sheetPlanMode').onchange();
+   }
+  }catch(err){if(!signal.aborted&&src===sheet.src)$('sheetPlanStatus').textContent='Boundary analysis unavailable. Original drawing shown.'}
+ },400);
+}
+window.addEventListener('construction-drawing-selected',scheduleSheet);
+window.addEventListener('construction-room-change',resetSheet);
+$('selectedDrawingType')?.addEventListener('change',scheduleSheet);
+new MutationObserver(scheduleSheet).observe(sheet,{attributes:true,attributeFilter:['src','hidden']});
+scheduleSheet();
 let active=null,starting=false,cycle=0,last='',result=null,scheduled;
 function clear(){result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
 function render(report){
