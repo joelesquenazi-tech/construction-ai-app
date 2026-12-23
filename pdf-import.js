@@ -78,21 +78,30 @@
       throw error;
     } finally { await task.destroy(); }
   }
-  async function extractText(file, number, expectedPixels) {
+  async function extractText(file, number, expectedPixels, signal, walls=false) {
     if (!isPdf(file)) throw Error('Select a local PDF source to extract embedded text.');
     if (!Number.isSafeInteger(number) || number < 1) throw Error('Invalid PDF page.');
     if (file.size > 40 * 1024 * 1024) throw Error('Choose a PDF no larger than 40 MB.');
     if (!window.ConstructionPDFText?.nativeFindings)
       throw Error('Local PDF text positioning tools are unavailable; refresh the app.');
+    const check=()=>{if(signal?.aborted)throw signal.reason};
+    check();
     const pdfjs=await loadEngine();
+    check();
+    const data=new Uint8Array(await file.arrayBuffer());
+    check();
     const task=pdfjs.getDocument({
-      data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,
+      data,isEvalSupported:false,
       useWorkerFetch:false,BinaryDataFactory:LocalBinaryData,
       standardFontDataUrl:new URL('standard_fonts/',root).href,
       wasmUrl:new URL('wasm/',root).href,
       enableXfa:false,stopAtErrors:true
     });
-    task.onPassword=()=>task.destroy();
+    let destruction;
+    const destroy=()=>destruction??=Promise.resolve().then(()=>task.destroy());
+    const abort=()=>{void destroy().catch(()=>{})};
+    signal?.addEventListener('abort',abort,{once:true});
+    task.onPassword=abort;
     try {
       const doc=await task.promise;
       if (number>doc.numPages) throw Error('Requested page exceeds PDF length.');
@@ -106,16 +115,44 @@
         // The text boxes must refer to the EXACT locally rendered page size.
         if(expectedPixels&&(width!==expectedPixels.width||height!==expectedPixels.height))
           throw Error('Rendered PDF page dimensions changed. Re-import the drawing before scanning.');
-        const content=await page.getTextContent({
-          includeMarkedContent:false,disableNormalization:false
-        });
+        // Use the stream reader directly: WebKit may expose ReadableStream
+        // without the async iterator used by PDF.js getTextContent.
+        const reader=page.streamTextContent({includeMarkedContent:false,
+          disableNormalization:false}).getReader();
+        const content={items:[]};
+        try {
+          while(true){
+            check();
+            const {done,value}=await reader.read();
+            if(done)break;
+            content.items.push(...value.items);
+          }
+        } finally {reader.releaseLock()}
+        check();
+        let vectors={};
+        if(walls&&window.CadRoom){
+          try{
+            const config=await doc.getOptionalContentConfig();
+            if(config.getOrder()?.length||window.VectorRoom){
+              const op=await page.getOperatorList();check();
+              const names=Object.fromEntries(Object.entries(pdfjs.OPS).map(([k,v])=>[v,k]));
+              function* instructions(){for(let i=0;i<op.fnArray.length;i++)yield [names[op.fnArray[i]],op.argsArray[i]]}
+              if(!config.getOrder()?.length){
+                vectors={paperScale:viewport.scale*page.userUnit,strokes:window.VectorRoom.collect(instructions(),viewport.transform)};
+              }else vectors={paperScale:viewport.scale*page.userUnit,cad:window.CadRoom.extract(instructions(),viewport.transform,id=>{
+                const group=id&&config.getGroup(id);return group?.visible?group.name:null;
+              })};
+            }
+          }catch(error){check();/* Untagged or unsupported vector data: retain raster path. */}
+        }
         return {
+          ...vectors,
           items:content.items.filter(item=>item&&typeof item.str==='string'),
           transform:viewport.transform,
           width,height,page:number,pageCount:doc.numPages
         };
       } finally {page.cleanup()}
-    } finally {await task.destroy()}
+    } finally {signal?.removeEventListener('abort',abort);await destroy()}
   }
   window.constructionAIPdf = { isPdf, prepare, extractText };
 })();
