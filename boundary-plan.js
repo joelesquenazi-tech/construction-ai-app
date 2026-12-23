@@ -1,14 +1,14 @@
 // Build planar faces from paired strokes in original page coordinates.
 // Snap perpendicular junctions within a wall half-width; never span a collinear gap.
 (function(root){
- function propose(candidates){
-  const lines=candidates.slice(0,100).map(c=>{
+ function propose(candidates,exact=false){
+  const lines=candidates.slice(0,exact?400:100).map(c=>{
    const i=c.axis==='h'?0:1,[a,b]=c.points_px;
    return {i,f:a[1-i],lo:Math.min(a[i],b[i]),hi:Math.max(a[i],b[i]),width:c.apparent_width_px,cuts:new Set()};
   });
   const touches=(l,p,t)=>l.lo-t<=p&&p<=l.hi+t;
   for(const h of lines.filter(l=>!l.i))for(const v of lines.filter(l=>l.i)){
-   if(touches(h,v.f,v.width/2+3)&&touches(v,h.f,h.width/2+3)){
+   if(touches(h,v.f,exact?0:v.width/2+3)&&touches(v,h.f,exact?0:h.width/2+3)){
     h.cuts.add(v.f);v.cuts.add(h.f);
    }
   }

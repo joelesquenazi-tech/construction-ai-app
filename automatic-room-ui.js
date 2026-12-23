@@ -49,6 +49,12 @@ function drawPlan(svg,plan,report){
  for(const path of loops)draw('polygon',{points:path.join(' '),fill:'#0b9c91','fill-opacity':.12});
  for(const s of segments)draw('polyline',{points:s.points.join(' '),stroke:s.closed?'#007e78':'#ba5700',
   'stroke-width':Math.max(stroke,s.width*.65),'stroke-opacity':.78,'stroke-dasharray':s.closed?'none':[stroke*3,stroke*2].join(' ')});
+ if(plan.cadRoom){
+  svg.replaceChildren();
+  const {loop,walls}=plan.cadRoom;
+  draw('polygon',{points:loop.join(' '),fill:'#24b5a5','fill-opacity':.19});
+  for(const w of walls)draw('polyline',{points:[w.a,w.b].join(' '),stroke:w.door?'#dc7500':'#007a76','stroke-width':stroke*.48});
+ }
  const shell=report?.status==='preliminary';
  if(shell)for(const wall of report.walls){
   const [x,y,,right,bottom]=wall.bounds_m.map(n=>n/report.scale.metres_per_pixel);
@@ -66,6 +72,10 @@ function showPlan(plan,blob,report){
  $('planSummary').textContent=source.filename+' · '+(plan.limited?'Partial result · ':'')+(segments.length?
   loops.length+' closed area(s) · '+plan.candidates.length+' possible wall runs. Unverified.':'No paired wall lines detected. No outline inferred.');
  $('planKey').textContent='Teal: closed boundaries. Dashed orange: open linework.'+(shell?' Blue: walls used in the 3D preview.':'')+' Review is optional.';
+ if(plan.cadRoom&&!shell){
+  $('planSummary').textContent=plan.cadRoom.label+' · Preliminary outline from PDF wall layers';
+  $('planKey').textContent='Teal: inferred inside faces. Orange: door leaf used as a boundary, left open in 3D.';
+ }
  compare.hidden=false;
 }
 
@@ -132,10 +142,37 @@ function showChecks(report){
  }
  if(!report.links.views.length)checks.append('No directional wall references matched. Any preliminary height is room-level only.');
 }
-function clear(){checks.replaceChildren();result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
+const sketch=document.createElement('section');sketch.hidden=true;
+sketch.innerHTML='<h3>3D wall study</h3><p></p><canvas width="1100" height="680" style="width:100%;border-radius:12px;touch-action:pan-y" aria-label="Preliminary CAD wall surfaces"></canvas><label>Rotate <input type="range" min="0" max="360" value="335"></label> <label><input type="checkbox" checked> Cut away near walls</label>';
+panel.querySelector('h2').after(sketch);
+const log=document.createElement('details');sketch.append(log);
+function reportFaces(room){
+ log.replaceChildren();const summary=document.createElement('summary');summary.textContent='Wall lengths and reading rules · '+room.policy;log.append(summary);
+ for(const r of room.runs){
+  const line=document.createElement('p');
+  line.textContent=[r.id,r.kind,r.layer,r.feet!=null?r.feet.toFixed(2)+' ft':'—',r.status,...r.refs.map(f=>f.text)].join(' · ');log.append(line);
+ }
+ for(const rule of window.WallReading.policy.rules){const line=document.createElement('p');line.textContent=rule;log.append(line)}
+}
+const canvas=sketch.querySelector('canvas'),[yaw,cut]=sketch.querySelectorAll('input');
+function repaint(){
+ if(sketch.hidden)return;
+ window.CadRoom.draw(canvas.getContext('2d'),result.plan.cadRoom,yaw.value*Math.PI/180,.66,cut.checked);
+}
+yaw.oninput=cut.onchange=repaint;
+let drag;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,+yaw.value]};
+canvas.onpointermove=e=>{if(drag){yaw.value=(drag[1]+(e.clientX-drag[0])*.6+3600)%360;repaint()}};
+canvas.onlostpointercapture=()=>{drag=null};
+function clear(){sketch.hidden=true;checks.replaceChildren();result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
 function render(report){
  clear();result=report;showChecks(report);
  for(const issue of report.issues||[]){const li=document.createElement('li');li.textContent=issue.message;$('automaticRoomIssues').append(li)}
+ if(report.status!=='preliminary'&&report.plan?.cadRoom){
+  const room=report.plan.cadRoom;
+  reportFaces(room);sketch.hidden=false;sketch.querySelector('p').textContent=room.label+' · Unverified wall surfaces. '+(room.pxPerFoot?'Printed plan scale assumed; illustrative 9 ft height.':'Unscaled; illustrative height.')+' Door leaves shown as open gaps. Drag to rotate.';
+  repaint();status.textContent='Preliminary outline only. Measured 3D is unresolved.';return;
+ }
  if(report.status!=='preliminary'){status.textContent='Automatic analysis finished with unresolved information. No 3D geometry was generated.';return}
  status.textContent='Preliminary wall shell generated automatically from the saved drawings. Unverified and incomplete.';
  const d=report.clear_dimensions_m;$('automaticRoomDimensions').textContent='Drawing-derived clear dimensions: '+[d.length,d.width,d.height].map(n=>(n/.3048).toFixed(2)+' ft').join(' × ')+' (length × width × height).';

@@ -78,7 +78,7 @@
       throw error;
     } finally { await task.destroy(); }
   }
-  async function extractText(file, number, expectedPixels, signal) {
+  async function extractText(file, number, expectedPixels, signal, walls=false) {
     if (!isPdf(file)) throw Error('Select a local PDF source to extract embedded text.');
     if (!Number.isSafeInteger(number) || number < 1) throw Error('Invalid PDF page.');
     if (file.size > 40 * 1024 * 1024) throw Error('Choose a PDF no larger than 40 MB.');
@@ -129,7 +129,22 @@
           }
         } finally {reader.releaseLock()}
         check();
+        let vectors={};
+        if(walls&&window.CadRoom){
+          try{
+            const config=await doc.getOptionalContentConfig();
+            if(config.getOrder()?.length){
+              const op=await page.getOperatorList();check();
+              const names=Object.fromEntries(Object.entries(pdfjs.OPS).map(([k,v])=>[v,k]));
+              function* instructions(){for(let i=0;i<op.fnArray.length;i++)yield [names[op.fnArray[i]],op.argsArray[i]]}
+              vectors={paperScale:viewport.scale*page.userUnit,cad:window.CadRoom.extract(instructions(),viewport.transform,id=>{
+                const group=id&&config.getGroup(id);return group?.visible?group.name:null;
+              })};
+            }
+          }catch(error){check();/* Untagged or unsupported vector data: retain raster path. */}
+        }
         return {
+          ...vectors,
           items:content.items.filter(item=>item&&typeof item.str==='string'),
           transform:viewport.transform,
           width,height,page:number,pageCount:doc.numPages

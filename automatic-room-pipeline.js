@@ -43,7 +43,7 @@ async function page(item,input,job,progress,preview){
  }
  const source={sha256:await job.wait(()=>digest(item.file)),raster_sha256:await job.wait(()=>digest(prepared.blob)),sheet_id:item.key,
   page:1,revision:null,project_id:input.room.projectId,room_id:input.room.roomId,width_px:width,height_px:height,filename:item.name};
- let findings=[];
+ let findings=[],cadRoom;
  async function detect(){
   let result=await job.wait(()=>worker({blob:prepared.blob,source,findings},job.signal));
   if(result.unsupported){
@@ -53,15 +53,20 @@ async function page(item,input,job,progress,preview){
   return result;
  }
  if(window.constructionAIPdf.isPdf(item.file)){
-  try{const raw=await job.wait(()=>window.constructionAIPdf.extractText(item.file,1,{width,height},job.signal));
-  findings=window.ConstructionPDFText.nativeFindings(raw,item.key,2500);}catch(error){job.assert();if(!preview)throw error}
+  try{const raw=await job.wait(()=>window.constructionAIPdf.extractText(item.file,1,{width,height},job.signal,!!preview));
+  findings=window.ConstructionPDFText.nativeFindings(raw,item.key,2500);
+  if(preview&&!input.hasCorrections)cadRoom=window.CadRoom?.fromPdf(raw,findings,input.label);}catch(error){job.assert();if(!preview)throw error}
  }
  const native=!!findings.length;
  let detected;
  if(preview){
   progress('Finding wall pairs and room boundaries…');
   detected=await detect();
-  await preview({source,candidates:detected.candidates,limited:detected.limited},prepared.blob);
+  if(cadRoom){
+   cadRoom.runs=window.WallReading.measure(cadRoom,detected.findings);
+   if(cadRoom.runs.some(r=>r.status==='conflict'))delete cadRoom.pxPerFoot;
+  }
+  await preview({source,cadRoom,candidates:detected.candidates,limited:detected.limited},prepared.blob);
   if(!input.sources.some(s=>s.kind==='elevation'))return {source,...detected};
  }
  if(!findings.length){

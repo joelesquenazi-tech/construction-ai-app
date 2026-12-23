@@ -7,7 +7,7 @@
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ConstructionAutomaticRoom=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(dim){
  'use strict';
- const version=3,normal=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+ const version=4,normal=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
  const finite=Number.isFinite,near=(a,b,t=3)=>Math.abs(a-b)<=t;
  const unresolved=(code,message)=>({version,status:'unresolved',walls:[],issues:[{code,message}]});
  function validLine(c){return ['h','v'].includes(c?.axis)&&c.points_px?.length===2&&c.points_px.every(p=>Array.isArray(p)&&p.length===2&&p.every(finite))&&near(c.points_px[0][c.axis==='h'?1:0],c.points_px[1][c.axis==='h'?1:0],.01)&&finite(c.apparent_width_px)&&c.apparent_width_px>=3&&c.apparent_width_px<=100}
