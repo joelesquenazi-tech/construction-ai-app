@@ -62,7 +62,7 @@ async function page(item,input,job,progress,preview){
   progress('Finding wall pairs and room boundaries…');
   detected=await detect();
   await preview({source,candidates:detected.candidates,limited:detected.limited},prepared.blob);
-  if(detected.limited||!input.sources.some(s=>s.kind==='elevation'))return {source,...detected};
+  if(!input.sources.some(s=>s.kind==='elevation'))return {source,...detected};
  }
  if(!findings.length){
   let data=window.ConstructionTextCache.get(source);
@@ -87,11 +87,13 @@ async function run(input,job,progress,preview){
   if(preview)await preview(data,blob);
  });
  const blocked=message=>({version:window.ConstructionAutomaticRoom.version,status:'unresolved',walls:[],plan,issues:[{code:'plan_only',message}]});
- if(floor.limited)return blocked('Dense linework: showing a partial 2D proposal only.');
+
  if(!elevations.length||elevations.length>8)return blocked('3D needs one to eight matching elevations. The floor plan is available in 2D.');
  const pages=[];
  for(const elevation of elevations)pages.push(await page(elevation,input,job,progress));
- job.assert();progress('Checking dimensions and building supported geometry…');
+ job.assert();
+ if(floor.limited)return {...blocked('Dense linework: partial 2D proposal only. Elevation titles cannot establish a boundary.'),links:window.ConstructionAutomaticRoom.crossReference(floor,pages,input.label)};
+ progress('Checking dimensions and building supported geometry…');
  return {...window.ConstructionAutomaticRoom.build({floor,elevations:pages,roomName:input.label,hasCorrections:input.hasCorrections}),plan};
 }
 async function planOnly(blob,source,signal){

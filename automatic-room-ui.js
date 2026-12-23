@@ -117,9 +117,24 @@ $('selectedDrawingType')?.addEventListener('change',scheduleSheet);
 new MutationObserver(scheduleSheet).observe(sheet,{attributes:true,attributeFilter:['src','hidden']});
 scheduleSheet();
 let active=null,starting=false,cycle=0,last='',result=null,scheduled;
-function clear(){result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
+const checks=document.createElement('section');checks.id='elevationChecks';
+$('automaticRoomIssues').before(checks);
+function showChecks(report){
+ if(!report.links)return;
+ const heading=document.createElement('h3');heading.textContent='Plan and elevation checks';checks.append(heading);
+ const list=document.createElement('ul');checks.append(list);
+ for(const view of report.links.views){
+  const row=document.createElement('li'),name=document.createElement('strong');
+  name.textContent=[view.name,view.roomNumber,view.direction,view.number&&'View '+view.number,view.sheet||view.source.filename].filter(Boolean).join(' · ');
+  row.append(name,document.createElement('br'),view.reason);
+  if(view.planSpan)row.append(' Plan: '+(view.planSpan/.3048).toFixed(2)+' ft · Elevation: '+(view.elevationSpan/.3048).toFixed(2)+' ft.');
+  list.append(row);
+ }
+ if(!report.links.views.length)checks.append('No directional wall references matched. Any preliminary height is room-level only.');
+}
+function clear(){checks.replaceChildren();result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
 function render(report){
- clear();result=report;
+ clear();result=report;showChecks(report);
  for(const issue of report.issues||[]){const li=document.createElement('li');li.textContent=issue.message;$('automaticRoomIssues').append(li)}
  if(report.status!=='preliminary'){status.textContent='Automatic analysis finished with unresolved information. No 3D geometry was generated.';return}
  status.textContent='Preliminary wall shell generated automatically from the saved drawings. Unverified and incomplete.';

@@ -52,3 +52,35 @@ test('closed L-shaped boundary, doorway break, and full-width partition',()=>{
 test('a different named room cannot inherit this shell',()=>{
  const f=fixture();f.roomName='Kitchen';assert.equal(build(f).issues[0].code,'room_mismatch');
 });
+function referenced(){
+ const f=fixture(),page=f.elevations[0];
+ page.source.width_px=600;page.source.height_px=400;
+ page.findings=[{id:'view',text:'1 TREATMENT EAST ELEVATION'},
+  {id:'sheet',text:'ID-200.10',bbox:{x:500,y:360,width:70,height:10}},
+  {id:'finish',text:'PT-01',bbox:{x:100,y:100,width:30,height:10}},
+  {id:'span',text:'CLEAR WIDTH: 8 FEET'},{id:'height',text:'ROOM HEIGHT 9 FEET'}];
+ f.floor.findings.push({id:'callout',text:'1/ID-200.10',bbox:{x:438,y:155,width:29,height:10}});
+ return f;
+}
+test('view needs a matching callout and measured span; a title is not a compass',()=>{
+ const f=referenced(),r=build(f);
+ assert.equal(r.status,'preliminary');assert.equal(r.walls[1].evidence.elevation.callout.id,'callout');
+ assert.equal(r.walls[0].evidence.elevation,null);
+ f.floor.findings.pop();assert.equal(build(f).walls.length,0);
+});
+test('competing references, incompatible spans and local ceiling heights block the shell',()=>{
+ for(const change of [f=>f.elevations.push(structuredClone(f.elevations[0])),f=>f.elevations[0].findings[3].text='CLEAR WIDTH: 12 FEET',f=>f.elevations[0].findings[4].text='CEILING HEIGHT 9 FEET']){
+  const f=referenced();change(f);assert.equal(build(f).walls.length,0);
+ }
+});
+test('multi-view title matches survive dense linework, without assigning a shared width',()=>{
+ const f=referenced();f.elevations[0].findings.push({id:'north',text:'2 TREATMENT NORTH ELEVATION'});
+ const r=build(f);assert.equal(r.walls.length,0);assert.deepEqual(r.links.views.map(v=>v.status),['room_only','room_only']);
+});
+test('the same compass direction cannot be assigned to opposite walls',()=>{
+ const f=referenced(),other=structuredClone(f.elevations[0]);
+ other.findings[0].text='2 TREATMENT EAST ELEVATION';
+ f.elevations.push(other);
+ f.floor.findings.push({id:'other',text:'2/ID-200.10',bbox:{x:152,y:155,width:29,height:10}});
+ const r=build(f);assert.equal(r.walls.length,0);assert.ok(r.links.views.every(v=>v.status==='conflict'));
+});
