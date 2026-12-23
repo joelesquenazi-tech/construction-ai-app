@@ -11,6 +11,59 @@ for(const selector of ['.drawing-setup','#wallCandidatePanel','#geometryPreview'
 host.querySelector('.section-head p').textContent='Automatic analysis builds supported preliminary geometry and lists unresolved information. Generated geometry is not yet verified for construction.';
 host.querySelector('.model-source-note').textContent='Drawings stay on this device · automatic results remain preliminary';
 const $=id=>document.getElementById(id),status=$('automaticRoomStatus'),key=room=>'construction-ai-automatic-room-v1:'+room.projectId+':'+room.roomId;
+const compare=document.createElement('section'),dialog=$('modelUploadDialog');
+compare.id='planCompare';compare.hidden=true;
+compare.innerHTML=`<h3>Proposed floor plan</h3><p id="planSummary" role="status"></p>
+<div id="planControls"><button type="button" data-layer="both">Overlay</button><button type="button" data-layer="source">Original</button><button type="button" data-layer="plan">Proposal</button>
+<label>Zoom <input id="planZoom" type="range" min="1" max="5" step=".25" value="1"></label></div>
+<div style="overflow:auto;max-height:55vh;background:white;border:1px solid #cddbea;border-radius:10px"><div id="planStage" style="position:relative;width:100%">
+<img id="planImage" alt="Saved floor plan" style="display:block;width:100%;height:auto">
+<svg id="planDrawing" role="img" aria-label="Automatically inferred boundaries and possible walls" style="position:absolute;inset:0;width:100%;height:100%"></svg></div></div>
+<p id="planKey"></p>`;
+function place(){
+ if(dialog.open)dialog.append(compare);else panel.before(compare);
+}
+new MutationObserver(place).observe(dialog,{attributes:true,attributeFilter:['open']});place();
+let imageURL;
+function discardPlan(){
+ compare.hidden=true;$('planDrawing').replaceChildren();$('planImage').removeAttribute('src');
+ if(imageURL)URL.revokeObjectURL(imageURL);imageURL=null;
+}
+function layer(value){
+ $('planImage').style.opacity=value==='plan'?'0':value==='both'?'.65':'1';
+ $('planDrawing').style.display=value==='source'?'none':'block';
+ for(const b of compare.querySelectorAll('[data-layer]'))b.setAttribute('aria-pressed',String(b.dataset.layer===value));
+}
+for(const b of compare.querySelectorAll('[data-layer]'))b.onclick=()=>layer(b.dataset.layer);
+$('planZoom').oninput=()=>{$('planStage').style.width=100*Number($('planZoom').value)+'%'};
+function showPlan(plan,blob,report){
+ const svg=$('planDrawing'),source=plan.source;
+ if(blob){
+  discardPlan();imageURL=URL.createObjectURL(blob);$('planImage').src=imageURL;
+  $('planZoom').value='1';$('planZoom').oninput();layer('both');
+ }
+ svg.replaceChildren();svg.setAttribute('viewBox',[0,0,source.width_px,source.height_px].join(' '));
+ const draw=(tag,attrs)=>{
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);
+  svg.append(el);
+ };
+ const {loops,segments}=window.proposeBoundaries(plan.candidates);
+ const stroke=Math.max(source.width_px,source.height_px)/450;
+ for(const path of loops)draw('polygon',{points:path.join(' '),fill:'#0b9c91','fill-opacity':.12});
+ for(const s of segments)draw('polyline',{points:s.points.join(' '),stroke:s.closed?'#007e78':'#ba5700',
+  'stroke-width':Math.max(stroke,s.width*.65),'stroke-opacity':.78,'stroke-dasharray':s.closed?'none':[stroke*3,stroke*2].join(' ')});
+ const shell=report?.status==='preliminary';
+ if(shell)for(const wall of report.walls){
+  const [x,y,,right,bottom]=wall.bounds_m.map(n=>n/report.scale.metres_per_pixel);
+  draw('rect',{x,y,width:right-x,height:bottom-y,fill:'#205bed','fill-opacity':.6,stroke:'#163bac','stroke-width':stroke});
+ }
+ $('planSummary').textContent=source.filename+' · '+(plan.limited?'Partial result · ':'')+(segments.length?
+  loops.length+' closed area(s) · '+plan.candidates.length+' possible wall runs. Unverified.':'No paired wall lines detected. No outline inferred.');
+ $('planKey').textContent='Teal: closed boundaries. Dashed orange: open linework.'+(shell?' Blue: walls used in the 3D preview.':'')+' Review is optional.';
+ compare.hidden=false;
+}
+
 let active=null,starting=false,cycle=0,last='',result=null,scheduled;
 function clear(){result=null;$('automaticRoomScene').replaceChildren();$('automaticRoomScene').hidden=true;$('automaticRoomRotation').hidden=true;$('automaticRoomDimensions').textContent='';$('automaticRoomIssues').replaceChildren()}
 function render(report){
@@ -41,26 +94,35 @@ async function start(force=false){
  $('automaticRoomRetry').disabled=true;status.textContent='Checking saved drawing sources…';
  try{
   const input=await pipeline.capture();if(ticket!==cycle)return;
-  if(!input.sources.some(s=>s.kind==='floor')||!input.sources.some(s=>s.kind==='elevation')){clear();status.textContent='Upload the floor plan and matching elevations to start automatic analysis.';return}
+  const floor=input.sources.find(s=>s.kind==='floor');
+  if(!floor){discardPlan();clear();status.textContent='Save a floor plan to see proposed boundaries.';return}
   if(!force&&input.fingerprint===last){if(result)render(result);return}
   if(!force){
    let saved;try{saved=JSON.parse(localStorage.getItem(key(input.room))||'null')}catch{}
-   if(saved?.fingerprint===input.fingerprint&&saved.report?.version===window.ConstructionAutomaticRoom.version&&saved.report?.status==='preliminary'&&saved.report.walls?.length===4){last=input.fingerprint;render(saved.report);return}
+   if(saved?.fingerprint===input.fingerprint&&saved.report?.version===window.ConstructionAutomaticRoom.version&&saved.report?.status==='preliminary'&&saved.report.walls?.length===4&&saved.report.plan){
+    const prepared=await window.ConstructionDrawingImageSource.prepare(floor.file);
+    if(ticket!==cycle)return;
+    showPlan(saved.report.plan,prepared.blob,saved.report);last=input.fingerprint;render(saved.report);return}
   }
   const accepted=await jobs.exclusive(async()=>{
    if(ticket!==cycle)return;
    job=jobs.create({...input.room,project_id:input.room.projectId,room_id:input.room.roomId,sheet_id:'__automatic_model__'});active=job;
-   clear();$('automaticRoomCancel').hidden=false;
+   clear();discardPlan();last='';$('automaticRoomCancel').hidden=false;
    try{
-    const report=await job.wait(()=>pipeline.run(input,job,message=>{status.textContent=message}));
+    const report=await job.wait(()=>pipeline.run(input,job,message=>{if(ticket===cycle)status.textContent=message},async(plan,blob)=>{
+     job.assert();if(ticket!==cycle)return;
+     const now=await job.wait(()=>pipeline.capture());
+     job.assert();if(ticket!==cycle||now.fingerprint!==input.fingerprint)throw Error('The floor plan changed.');
+     showPlan(plan,blob);
+    }));
     const now=await job.wait(()=>pipeline.capture());
     if(ticket!==cycle||now.fingerprint!==input.fingerprint)throw Error('Drawing sources changed during analysis; the outdated result was discarded.');
-    job.assert();render(report);last=input.fingerprint;
+    job.assert();if(ticket!==cycle)return;showPlan(report.plan,null,report);render(report);last=input.fingerprint;
     try{localStorage.setItem(key(input.room),JSON.stringify({fingerprint:input.fingerprint,report}))}catch{status.textContent+=' This result could not be saved locally.'}
     job.finish('complete');
    }catch(error){
     job.finish(job.signal.aborted?'cancelled':'failed');
-    if(ticket===cycle){clear();status.textContent=job.signal.aborted?'Automatic analysis stopped. Saved corrections remain unchanged.':'Automatic analysis could not complete: '+(error.message||'unknown error');last=''}
+    if(ticket===cycle){if(job.signal.aborted||error.message?.includes('changed'))discardPlan();clear();status.textContent=job.signal.aborted?'Automatic analysis stopped. Saved corrections remain unchanged.':'Automatic analysis could not complete: '+(error.message||'unknown error');last=''}
    }
   });
   if(accepted===false&&ticket===cycle)status.textContent='Another drawing analysis is running. Automatic room analysis can be retried when it finishes.';
@@ -70,7 +132,7 @@ async function start(force=false){
 $('automaticRoomRetry').onclick=()=>void start(true);
 $('automaticRoomCancel').onclick=()=>active?.abort('cancelled','Analysis cancelled');
 function changed(){
- ++cycle;last='';clear();active?.abort('stale_source','Drawing sources changed');
+ ++cycle;last='';discardPlan();clear();active?.abort('stale_source','Drawing sources changed');
  status.textContent='Saved drawings changed. Checking the current room…';$('automaticRoomRetry').disabled=false;$('automaticRoomCancel').hidden=true;
  clearTimeout(scheduled);scheduled=setTimeout(()=>{if(!active)void start()},300);
 }
@@ -79,7 +141,8 @@ window.addEventListener('construction-model-sources-changed',changed);
 window.addEventListener('construction-wall-corrections-changed',changed);
 window.addEventListener('storage',event=>{if(event.key?.startsWith('construction-ai-model-workspace-v1')||event.key?.startsWith('construction-ai-wall-candidate-review-v1:')||event.key?.startsWith('construction-ai-traced-walls-v1:')||event.key==='construction-ai-sheet-findings-v1')changed()});
 window.addEventListener('construction-room-change',()=>{changed()});
-window.addEventListener('construction-scale-source-changed',()=>{++cycle;last='';clear();active?.abort('stale_source','Floor plan changed')});
+window.addEventListener('construction-scale-source-changed',()=>{++cycle;last='';discardPlan();clear();active?.abort('stale_source','Floor plan changed')});
 window.addEventListener('pagehide',()=>active?.abort('interrupted','Page closed'));
-if(host.classList.contains('active'))void start();
+new MutationObserver(()=>{if(dialog.open&&!starting&&!imageURL)void start()}).observe(dialog,{attributes:true,attributeFilter:['open']});
+if(host.classList.contains('active')||dialog.open)void start();
 })();

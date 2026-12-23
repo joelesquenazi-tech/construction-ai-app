@@ -39,3 +39,16 @@ test('diagonal mislabeled boundaries and multiple elevation room labels are refu
  let f=fixture();f.floor.candidates[0].points_px[1][1]+=20;assert.equal(build(f).status,'unresolved');
  f=fixture();f.elevations[0].findings.push({text:'BEDROOM ELEVATION'});assert.equal(build(f).status,'unresolved');
 });
+const propose=require('../boundary-plan.js');
+test('closed L-shaped boundary, doorway break, and full-width partition',()=>{
+ const path=[[0,0],[300,0],[300,150],[150,150],[150,300],[0,300]];
+ const walls=path.map((p,i)=>wall(i,i%2?'v':'h',[p,path[(i+1)%6]]));
+ assert.equal(propose(walls).loops[0].length,6);
+ assert.equal(propose([...walls.slice(1),wall('a','h',[[0,0],[100,0]]),wall('b','h',[[195,0],[300,0]])]).loops.length,0);
+ const f=fixture();f.floor.candidates.push(wall('divider','h',[[145,200],[475,200]]));
+ assert.equal(propose(f.floor.candidates).loops.length,2);
+ assert.equal(build(f).walls.length,0);
+});
+test('a different named room cannot inherit this shell',()=>{
+ const f=fixture();f.roomName='Kitchen';assert.equal(build(f).issues[0].code,'room_mismatch');
+});

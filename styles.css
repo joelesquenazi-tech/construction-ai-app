@@ -534,3 +534,14 @@ html.workspace-pending body>header,html.workspace-pending body>.app-shell{displa
 #dimensionCheckDialog [hidden]{display:none!important}
 
 #automaticRoomScene{width:100%;max-height:480px;background:#f2f6fa;border-radius:14px}#automaticRoom h2{margin-top:0}#automaticRoomIssues li{margin:10px 0}#manualModelTools>summary{cursor:pointer;font-weight:600;padding:12px}#manualModelTools>.model-workspace{margin-top:16px}#automaticRoom [hidden]{display:none!important}
+
+#planCompare{background:white;border:1px solid #d4dfeb;border-radius:16px;margin:16px 0;padding:16px;color:#213957;overflow-wrap:anywhere}
+#planCompare[hidden]{display:none!important}
+#planCompare h3{margin:0;font-size:18px}
+#planControls{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:12px 0}
+#planControls button{min-height:44px;border-radius:10px;background:#eff4fa;color:#243f61;padding:8px 12px;border:1px solid #cbd8e7}
+#planControls button[aria-pressed=true]{background:#145fbb;color:white}
+#planControls label{display:flex;align-items:center;gap:8px;margin-left:auto}
+#planControls input{width:112px}
+#planKey,#planSummary{font-size:14px;line-height:1.5;color:#475e76}
+#planKey{margin-bottom:0}

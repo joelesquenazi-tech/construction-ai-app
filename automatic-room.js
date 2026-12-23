@@ -7,7 +7,7 @@
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ConstructionAutomaticRoom=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(dim){
  'use strict';
- const version=1,normal=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+ const version=2,normal=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
  const finite=Number.isFinite,near=(a,b,t=3)=>Math.abs(a-b)<=t;
  const unresolved=(code,message)=>({version,status:'unresolved',walls:[],issues:[{code,message}]});
  function validLine(c){return ['h','v'].includes(c?.axis)&&c.points_px?.length===2&&c.points_px.every(p=>Array.isArray(p)&&p.length===2&&p.every(finite))&&near(c.points_px[0][c.axis==='h'?1:0],c.points_px[1][c.axis==='h'?1:0],.01)&&finite(c.apparent_width_px)&&c.apparent_width_px>=3&&c.apparent_width_px<=100}
@@ -21,7 +21,9 @@
       ![left,right].every(w=>near(w.lo,top.fixed,top.apparent_width_px+3)&&near(w.hi,bottom.fixed,bottom.apparent_width_px+3)))continue;
    const inner=[left.fixed+left.apparent_width_px/2,top.fixed+top.apparent_width_px/2,right.fixed-right.apparent_width_px/2,bottom.fixed-bottom.apparent_width_px/2];
    const selected=[top,right,bottom,left];
-   if(all.some(c=>!selected.includes(c)&&c.points_px.every(([x,y])=>x>inner[0]+3&&x<inner[2]-3&&y>inner[1]+3&&y<inner[3]-3)))continue;
+   if(all.some(c=>!selected.includes(c)&&(c.axis==='h'
+    ? c.fixed>inner[1]+3&&c.fixed<inner[3]-3&&c.hi>inner[0]+3&&c.lo<inner[2]-3
+    : c.fixed>inner[0]+3&&c.fixed<inner[2]-3&&c.hi>inner[1]+3&&c.lo<inner[3]-3)))continue;
    out.push({top,bottom,left,right,inner,selected});
   }
   return out;
@@ -76,6 +78,8 @@
   if(conflicts)return unresolved('scale_conflict','Dimensions associated with the room disagree in scale. No geometry was generated.');
   if(rooms.length!==1)return unresolved(rooms.length?'multiple_rooms':'unsupported_footprint',rooms.length?'More than one dimensioned room fits this sheet. Room/view ownership is unresolved.':'The engine could not establish one closed rectangular room with matching inside dimensions in both directions. Automatic support for this layout is still incomplete.');
   const {rect,scale,label,labelEvidence}=rooms[0],height=heightFor(label,elevations);
+  const selected=normal(roomName).replace(/ ROOM$/,'');
+  if(selected&&selected!=='GENERAL EXISTING DRAWINGS'&&selected!==label.replace(/ ROOM$/,''))return unresolved('room_mismatch','The detected room label differs from the selected room. Only the sheet proposal is shown.');
   if(height.error)return unresolved('height',height.error);
   const m=scale.metres_per_pixel,[ix,iy,ax,ay]=rect.inner;
   const thicknesses=rect.selected.map(w=>w.apparent_width_px*m);

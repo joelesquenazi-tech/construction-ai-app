@@ -21,11 +21,11 @@ self.onmessage=async({data})=>{
   viewAnalysis.architectural_evidence=self.ConstructionArchitecturalEvidence.analyze(viewAnalysis.regions,findings,source);
   viewAnalysis.leader_evidence=self.ConstructionArchitecturalEvidence.leaders(rows,viewAnalysis.regions,findings,source);
   viewAnalysis.line_regions=self.ConstructionViewLines.extract(rows,viewAnalysis.regions,source);
-  const report=self.ConstructionWallCandidates.detectWallCandidates(rows,{maxSeparation:65});
+  const report=self.ConstructionWallCandidates.detectWallCandidates(rows,{maxSeparation:65,maxCandidates:100});
   // A truncated proposal set cannot prove there is only one room.
-  if(report.stats.possiblePairs>36){self.postMessage({findings:[],candidates:[],limited:true,viewAnalysis});return}
+  const limited=report.stats.rawRuns>15000||report.stats.possiblePairs>36;
   const sx=source.width_px/rows[0].length,sy=source.height_px/rows.length;
-  self.postMessage({viewAnalysis,findings:core.enrich(findings,rows,source),candidates:report.candidates.map(c=>({...c,
+  self.postMessage({limited,viewAnalysis,findings:core.enrich(findings,rows,source),candidates:report.candidates.map(c=>({...c,
    points_px:c.points_px.map(p=>[p[0]*sx,p[1]*sy]),apparent_width_px:c.apparent_width_px*(c.axis==='h'?sy:sx)}))});
  }catch(e){self.postMessage({error:e.message||'Automatic room analysis failed'})}
  finally{image?.close();if(canvas)canvas.width=canvas.height=0;self.close()}

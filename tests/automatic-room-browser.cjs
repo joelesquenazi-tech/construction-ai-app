@@ -27,6 +27,12 @@ async function main(){
   await page.evaluate(()=>{const run=window.ConstructionAutomaticPipeline.run;window.ConstructionAutomaticPipeline.run=async(...args)=>{try{return await run(...args)}catch(e){window.autoError=String(e.stack||e);throw e}};const build=window.ConstructionAutomaticRoom.build;window.ConstructionAutomaticRoom.build=input=>{window.roomDebug=input;return build(input)};window.constructionAIPreviewStartup('return');window.constructionAIShowTab('model3d')});
   await page.locator('#modelFloorFile').setInputFiles({name:'floor.pdf',mimeType:'application/pdf',buffer:fixture.floor()});
   await page.waitForFunction(()=>document.getElementById('modelFloorFile').value==='');
+  await page.waitForFunction(()=>document.querySelector('#modelUploadDialog #planDrawing polygon')&&document.getElementById('planImage').naturalWidth>0);
+  await page.click('#planControls [data-layer="plan"]');
+  assert.equal(await page.locator('#planImage').evaluate(el=>el.style.opacity),'0');
+  await page.click('#planControls [data-layer="source"]');
+  assert.equal(await page.locator('#planDrawing').isVisible(),false);
+  await page.click('#planControls [data-layer="both"]');
   await page.locator('#modelElevationFiles').setInputFiles({name:'elevation.pdf',mimeType:'application/pdf',buffer:fixture.elevation()});
   await page.waitForFunction(()=>!document.getElementById('modelContinue').disabled);
   await page.click('#modelContinue');
@@ -38,6 +44,8 @@ async function main(){
   assert.equal(await page.locator('#automaticRoomScene polygon').count(),20);
   assert.equal(await page.locator('#manualModelTools').getAttribute('open'),null);
   assert.deepEqual(dialogs,[],'No tracing, calibration or replacement questions are required');
+  assert.equal(await page.locator('#model3d #planDrawing rect').count(),4);
+  assert.equal(await page.locator('#planDrawing').isVisible(),true);
   const untouched=await page.evaluate(()=>({calibration:JSON.parse(localStorage.getItem(window.constructionAI3DScaleEvidenceStore.scope())||'{}').calibration,findings:localStorage.getItem('construction-ai-sheet-findings-v1'),traces:Object.keys(localStorage).filter(k=>k.startsWith('construction-ai-traced-walls-v1:'))}));
   assert.equal(untouched.calibration,null);assert.equal(untouched.findings,null);assert.deepEqual(untouched.traces,[]);
   // A valid saved result reopens without rerunning recognition; hashes are rechecked.

@@ -31,7 +31,7 @@ async function fallbackRows(blob,source,signal){
   return rows;
  }finally{URL.revokeObjectURL(url);image.removeAttribute('src');canvas.width=canvas.height=0}
 }
-async function page(item,input,job,progress){
+async function page(item,input,job,progress,preview){
  progress('Reading '+(item.kind==='floor'?'floor plan':'elevation')+' locally…');
  const prepared=await job.wait(()=>window.ConstructionDrawingImageSource.prepare(item.file));
  // Multiple views/pages require view ownership; do not silently use only page 1.
@@ -44,9 +44,25 @@ async function page(item,input,job,progress){
  const source={sha256:await job.wait(()=>digest(item.file)),raster_sha256:await job.wait(()=>digest(prepared.blob)),sheet_id:item.key,
   page:1,revision:null,project_id:input.room.projectId,room_id:input.room.roomId,width_px:width,height_px:height,filename:item.name};
  let findings=[];
+ async function detect(){
+  let result=await job.wait(()=>worker({blob:prepared.blob,source,findings},job.signal));
+  if(result.unsupported){
+   const rows=await job.wait(()=>fallbackRows(prepared.blob,source,job.signal));
+   result=await job.wait(()=>worker({rows,source,findings},job.signal));
+  }
+  return result;
+ }
  if(window.constructionAIPdf.isPdf(item.file)){
-  const raw=await job.wait(()=>window.constructionAIPdf.extractText(item.file,1,{width,height},job.signal));
-  findings=window.ConstructionPDFText.nativeFindings(raw,item.key,2500);
+  try{const raw=await job.wait(()=>window.constructionAIPdf.extractText(item.file,1,{width,height},job.signal));
+  findings=window.ConstructionPDFText.nativeFindings(raw,item.key,2500);}catch(error){job.assert();if(!preview)throw error}
+ }
+ const native=!!findings.length;
+ let detected;
+ if(preview){
+  progress('Finding wall pairs and room boundaries…');
+  detected=await detect();
+  await preview({source,candidates:detected.candidates,limited:detected.limited},prepared.blob);
+  if(detected.limited||!input.sources.some(s=>s.kind==='elevation'))return {source,...detected};
  }
  if(!findings.length){
   let data=window.ConstructionTextCache.get(source);
@@ -60,18 +76,23 @@ async function page(item,input,job,progress){
  }
  if(item.kind!=='floor')return {source,findings};
  progress('Associating dimensions and checking room boundaries…');
- let result=await job.wait(()=>worker({blob:prepared.blob,source,findings},job.signal));
- if(result.unsupported){const rows=await job.wait(()=>fallbackRows(prepared.blob,source,job.signal));result=await job.wait(()=>worker({rows,source,findings},job.signal))}
- if(result.limited)throw Error('This sheet has more linework than the current automatic room detector can reliably separate.');
- return {source,...result};
+ return {source,...(!native&&findings.length?await detect():detected)};
 }
-async function run(input,job,progress){
+async function run(input,job,progress,preview){
  const floors=input.sources.filter(s=>s.kind==='floor'),elevations=input.sources.filter(s=>s.kind==='elevation');
- if(floors.length!==1||!elevations.length||elevations.length>8)throw Error('Automatic reconstruction needs one floor plan and one to eight matching elevations.');
- const floor=await page(floors[0],input,job,progress),pages=[];
+ if(floors.length!==1)throw Error('One floor plan is required.');
+ let plan;
+ const floor=await page(floors[0],input,job,progress,async(data,blob)=>{
+  plan=data;
+  if(preview)await preview(data,blob);
+ });
+ const blocked=message=>({version:window.ConstructionAutomaticRoom.version,status:'unresolved',walls:[],plan,issues:[{code:'plan_only',message}]});
+ if(floor.limited)return blocked('Dense linework: showing a partial 2D proposal only.');
+ if(!elevations.length||elevations.length>8)return blocked('3D needs one to eight matching elevations. The floor plan is available in 2D.');
+ const pages=[];
  for(const elevation of elevations)pages.push(await page(elevation,input,job,progress));
  job.assert();progress('Checking dimensions and building supported geometry…');
- return window.ConstructionAutomaticRoom.build({floor,elevations:pages,roomName:input.label,hasCorrections:input.hasCorrections});
+ return {...window.ConstructionAutomaticRoom.build({floor,elevations:pages,roomName:input.label,hasCorrections:input.hasCorrections}),plan};
 }
 window.ConstructionAutomaticPipeline={capture,run};
 })();
